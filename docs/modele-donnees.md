@@ -61,7 +61,9 @@ Créées à l'inscription (trigger sur `auth.users` → `init_user_data`) : sett
 | target_account_id | uuid → accounts | null sauf transferts |
 | hors_budget | bool | défaut false ; exclue des budgets, déduite du courant (spec §7) |
 | immediate | bool | défaut false ; débit immédiat : le trigger `apply_immediate_expense` débite le courant à la saisie (modif / suppression ajustent) ; `depense` uniquement |
-| reimburses_id | uuid → transactions | null sauf `retrait_epargne` qui rembourse une dépense |
+| reimburses_id | uuid → transactions | null sauf `retrait_epargne` qui finance une dépense hors budget (créé par la clôture ; avant le 2026-11-30, remboursement à la main) |
+| funded_by_project_id | uuid → savings_projects | hors budget seulement : projet qui la finance à la clôture |
+| funded_amount | numeric | part financée, null = la dépense entière |
 | settled | bool | défaut false |
 | deducted | bool | posé par la clôture : montant sorti du courant (toujours vrai depuis le 2026-11-04) |
 | savings_project_id | uuid → savings_projects | null |
@@ -140,4 +142,4 @@ Sens des transferts : `transfert_epargne` courant → épargne, `retrait_epargne
 - `budget_status_current_month` (security invoker) : par budget → alloué (pour « Abonnements » : somme de ses abonnements actifs), dépensé (Σ des lignes), reste, `reserved` (abonnements de la catégorie pas encore prélevés ce mois-ci), `installment_spent` (part du dépensé due aux mensualités d'étalement)
 - `settlement_flows` (security invoker) : par mois clôturé, chaque flux entrant (solde de départ, salaire, autres revenus, découvert final) et sortant (dépenses par catégorie, compte commun, épargne par projet, courant restant, découvert comblé) ; Σ entrées = Σ sorties
 - `installment_plans_status` (security invoker) : par dépense étalée → mensualité, rang au mois en cours, mensualités restantes, montant restant à imputer
-- `current_month_summary` (security invoker) : mois en cours, soldes, dépenses − revenus non réglés (ce que déduira la transition : sans hors budget ni débit immédiat), `immediate_expenses`, `hors_budget_expenses`, `hors_budget_pending` (hors budget pas encore remboursés, rajoutés à l'épargne prévue), marge, salaire et virement commun habituels (`settings`, sinon ceux du mois en cours), reste des budgets, `projected_savings` (épargne prévue à la clôture) et `projected_savings_budgets` (si budgets épuisés) — base du widget
+- `current_month_summary` (security invoker) : mois en cours, soldes, dépenses − revenus non réglés (ce que déduira la transition : sans hors budget ni débit immédiat), `immediate_expenses`, `hors_budget_expenses`, `funded_from_projects` (hors budget que les projets financeront, plafonné à ce que chacun contient, rajouté à l'épargne prévue), marge, salaire et virement commun habituels (`settings`, sinon ceux du mois en cours), reste des budgets, `projected_savings` (épargne prévue à la clôture) et `projected_savings_budgets` (si budgets épuisés) — base du widget

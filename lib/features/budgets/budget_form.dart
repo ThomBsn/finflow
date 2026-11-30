@@ -31,6 +31,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
   late final TextEditingController _category;
   late final TextEditingController _amount;
   late String _icon;
+  // Valeur conservée telle quelle : le hors budget se choisit par dépense.
   late bool _horsBudget;
   bool _saving = false;
   String? _error;
@@ -165,18 +166,6 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
               IconPicker(
                 selected: _icon,
                 onChanged: (icon) => setState(() => _icon = icon),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Hors budget'),
-                subtitle: const Text(
-                  'Pas d\'enveloppe ; ses dépenses sont hors budget : ni '
-                  'comptées ni déduites du compte courant',
-                ),
-                value: _horsBudget,
-                onChanged: _isSystem
-                    ? null
-                    : (v) => setState(() => _horsBudget = v),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),

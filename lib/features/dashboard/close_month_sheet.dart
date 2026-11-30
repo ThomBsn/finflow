@@ -8,7 +8,6 @@ import '../../core/format.dart';
 import '../../core/widgets/amount_field.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
-import '../transactions/reimburse_sheet.dart';
 
 Future<CloseResult?> showCloseMonthSheet(
   BuildContext context,
@@ -214,17 +213,6 @@ class _CloseMonthSheetState extends ConsumerState<CloseMonthSheet> {
                 preview: _preview,
                 immediateExpenses: _summary.immediateExpenses,
               ),
-              if (_summary.horsBudgetPending > 0)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    '${euro(_summary.horsBudgetPending)} de dépenses hors '
-                    'budget ne sont pas encore remboursés : sans '
-                    'remboursement avant la clôture, l\'épargne virée sera '
-                    'plus basse d\'autant que l\'épargne prévue.',
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
               _HorsBudgetRecap(month: _summary.month),
               if (_error != null) ...[
                 const SizedBox(height: 8),
@@ -287,6 +275,8 @@ class _Preview extends StatelessWidget {
                 '(débits immédiats et revenus)',
                 style: theme.textTheme.bodySmall,
               ),
+            if (p != null && p.funded > 0)
+              row('Financé par les projets', p.funded),
             row('Épargne virée', p?.totalSavings, strong: true),
             row('Compte courant ensuite', p?.courant),
             if (p != null && p.courant < 0) ...[
@@ -304,8 +294,8 @@ class _Preview extends StatelessWidget {
   }
 }
 
-/// Récap des transactions hors budget du mois, avec leur remboursement
-/// depuis l'épargne : déduites du courant par la clôture, hors budgets.
+/// Récap des dépenses hors budget du mois et du projet qui finance chacune :
+/// déduites du courant par la clôture, hors budgets.
 class _HorsBudgetRecap extends ConsumerWidget {
   const _HorsBudgetRecap({required this.month});
 
@@ -314,8 +304,12 @@ class _HorsBudgetRecap extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final items = ref.watch(horsBudgetToSettleProvider(month)).value;
-    final reimbursed =
-        ref.watch(reimbursementsProvider).value ?? const <String, double>{};
+    final projects = {
+      for (final p
+          in ref.watch(savingsProjectsProvider).value ??
+              const <SavingsProject>[])
+        p.id: p.name,
+    };
     if (items == null || items.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final total = items.fold<double>(0, (sum, t) => sum - t.signedAmount);
@@ -338,7 +332,8 @@ class _HorsBudgetRecap extends ConsumerWidget {
               ],
             ),
             Text(
-              'Déduites du compte courant, hors budgets',
+              'Hors budgets ; financées par leur projet, sinon déduites de '
+              'l\'épargne du mois',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -352,6 +347,10 @@ class _HorsBudgetRecap extends ConsumerWidget {
                         [
                           t.label.isNotEmpty ? t.label : (t.category ?? ''),
                           dayLabel(t.date),
+                          if (projects[t.fundedByProjectId] case final name?)
+                            t.fundedAmount == null
+                                ? name
+                                : '${euro(t.fundedAmount!)} par $name',
                         ].join(' · '),
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall,
@@ -361,30 +360,6 @@ class _HorsBudgetRecap extends ConsumerWidget {
                       '${t.signedAmount > 0 ? '+' : '−'} ${euro(t.amount)}',
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (t.type == TransactionType.depense)
-                      reimbursed[t.id] != null
-                          ? Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: Tooltip(
-                                message:
-                                    'Remboursée ${euro(reimbursed[t.id]!)}',
-                                child: Icon(
-                                  Icons.check_circle,
-                                  size: 18,
-                                  color: Colors.green.shade600,
-                                ),
-                              ),
-                            )
-                          : IconButton(
-                              tooltip: 'Rembourser depuis l\'épargne',
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(
-                                Icons.savings_outlined,
-                                size: 18,
-                              ),
-                              onPressed: () =>
-                                  showReimburseSheet(context, expense: t),
-                            ),
                   ],
                 ),
               ),

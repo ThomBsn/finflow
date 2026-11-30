@@ -121,6 +121,8 @@ class Transaction {
     this.immediate = false,
     DateTime? month,
     this.reimbursesId,
+    this.fundedByProjectId,
+    this.fundedAmount,
   }) : month = month ?? date;
 
   factory Transaction.fromJson(Json json) => Transaction(
@@ -136,6 +138,10 @@ class Transaction {
     immediate: json['immediate'] as bool,
     month: _date(json['month']),
     reimbursesId: json['reimburses_id'] as String?,
+    fundedByProjectId: json['funded_by_project_id'] as String?,
+    fundedAmount: json['funded_amount'] == null
+        ? null
+        : _money(json['funded_amount']),
   );
 
   final String id;
@@ -158,8 +164,18 @@ class Transaction {
   /// Mois de débit : celui dont la clôture la réglera (1er du mois).
   final DateTime month;
 
-  /// Retrait d'épargne : dépense qu'il rembourse.
+  /// Retrait d'épargne : dépense hors budget qu'il finance.
   final String? reimbursesId;
+
+  /// Hors budget : projet qui la finance à la clôture.
+  final String? fundedByProjectId;
+
+  /// Part financée par le projet ; null : la dépense entière.
+  final double? fundedAmount;
+
+  /// Montant que le projet financera (0 sans projet).
+  double get fundedPart =>
+      fundedByProjectId == null ? 0 : (fundedAmount ?? amount);
 
   /// Débitée avec un autre mois que celui de sa date.
   bool get shiftedMonth => month.year != date.year || month.month != date.month;
@@ -198,7 +214,7 @@ class MonthSummary {
     required this.projectedSavingsBudgets,
     this.immediateExpenses = 0,
     this.horsBudgetExpenses = 0,
-    this.horsBudgetPending = 0,
+    this.fundedFromProjects = 0,
   });
 
   factory MonthSummary.fromJson(Json json) => MonthSummary(
@@ -214,7 +230,7 @@ class MonthSummary {
     projectedSavingsBudgets: _money(json['projected_savings_budgets']),
     immediateExpenses: _money(json['immediate_expenses']),
     horsBudgetExpenses: _money(json['hors_budget_expenses']),
-    horsBudgetPending: _money(json['hors_budget_pending']),
+    fundedFromProjects: _money(json['funded_from_projects']),
   );
 
   final DateTime month;
@@ -232,9 +248,9 @@ class MonthSummary {
   /// dépenses à régler.
   final double horsBudgetExpenses;
 
-  /// Hors budget pas encore remboursés depuis l'épargne : exclus de
-  /// l'épargne prévue (ils le seront), mais déduits par la clôture.
-  final double horsBudgetPending;
+  /// Hors budget que les projets financeront à la clôture (plafonné à ce
+  /// que chacun contient) : ne diminue pas l'épargne prévue.
+  final double fundedFromProjects;
 
   final double safetyMargin;
 
@@ -245,9 +261,8 @@ class MonthSummary {
   /// Ce qui reste dans les enveloppes (abonnements à venir compris).
   final double budgetRemaining;
 
-  /// Ce que la prochaine clôture épargnera au rythme actuel, hors budget
-  /// supposés remboursés ; négatif : le courant passera d'autant sous la
-  /// marge.
+  /// Ce que la prochaine clôture épargnera au rythme actuel ; négatif : le
+  /// courant passera d'autant sous la marge.
   final double projectedSavings;
 
   /// Même chose si les budgets sont dépensés jusqu'au bout.
@@ -259,23 +274,31 @@ class MonthSummary {
   DateTime get nextMonth => DateTime(month.year, month.month + 1);
 }
 
+/// Mouvement d'un projet d'épargne : versement (+) ou retrait (−).
+typedef ProjectMovement = ({String projectId, DateTime date, double amount});
+
 /// Résultat (ou aperçu) de `close_month`.
 class CloseResult {
   const CloseResult({
     required this.totalExpenses,
     required this.totalSavings,
     required this.courant,
+    this.funded = 0,
   });
 
   factory CloseResult.fromJson(Json json) => CloseResult(
     totalExpenses: _money(json['total_expenses']),
     totalSavings: _money(json['total_savings']),
     courant: _money(json['courant']),
+    funded: _money(json['funded']),
   );
 
   final double totalExpenses;
   final double totalSavings;
   final double courant;
+
+  /// Hors budget financés par les projets.
+  final double funded;
 }
 
 /// Résultat de `rebalance_from_safety_fund`.
@@ -303,6 +326,8 @@ class TransactionDraft {
     required this.horsBudget,
     this.immediate = false,
     this.month,
+    this.fundedByProjectId,
+    this.fundedAmount,
   });
 
   final String? id;
@@ -317,6 +342,10 @@ class TransactionDraft {
   /// Mois de débit ; null : la base prend le mois en cours.
   final DateTime? month;
 
+  /// Hors budget : projet qui la finance, part financée (null : en entier).
+  final String? fundedByProjectId;
+  final double? fundedAmount;
+
   Json toJson() => {
     'date': dbDate(date),
     'type': type.db,
@@ -326,6 +355,8 @@ class TransactionDraft {
     'hors_budget': horsBudget,
     'immediate': immediate,
     if (month != null) 'month': dbDate(month!),
+    'funded_by_project_id': fundedByProjectId,
+    'funded_amount': fundedAmount,
   };
 }
 
@@ -556,6 +587,7 @@ enum FlowKind {
   opening,
   salary,
   income,
+  funded,
   overdraft,
   expense,
   shared,

@@ -143,8 +143,9 @@ class _TransactionsTabState extends ConsumerState<TransactionsTab> {
   }
 }
 
-/// Totaux du mois filtré : « Total » comprend les hors budget (comme le débit
-/// de la banque), « Dépenses nettes » non (ce qui est vraiment dépensé).
+/// Totaux du mois filtré, revenus à part (ils ne viennent pas en déduction) :
+/// « Total » toutes les dépenses, hors budget compris ; « Dépenses nettes »
+/// sans les hors budget (ce qui est vraiment dépensé).
 class _Totals extends ConsumerWidget {
   const _Totals({required this.filter});
 
@@ -156,9 +157,9 @@ class _Totals extends ConsumerWidget {
     if (filter.month == null || items == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
 
-    double net(bool Function(Transaction) keep) => items
-        .where((t) => !t.isMovement && keep(t))
-        .fold<double>(0, (sum, t) => sum - t.signedAmount);
+    double sum(bool Function(Transaction) keep) =>
+        items.where(keep).fold<double>(0, (total, t) => total + t.amount);
+    bool expense(Transaction t) => t.type == TransactionType.depense;
 
     Widget row(String label, double value, {Color? color}) {
       final style = theme.textTheme.titleMedium?.copyWith(
@@ -174,10 +175,15 @@ class _Totals extends ConsumerWidget {
 
     return Column(
       children: [
-        row('Total', net((_) => true)),
+        row('Total', sum(expense)),
+        row(
+          'Revenus',
+          sum((t) => t.type == TransactionType.revenu),
+          color: Colors.green.shade600,
+        ),
         row(
           'Dépenses nettes',
-          net((t) => !t.horsBudget),
+          sum((t) => expense(t) && !t.horsBudget),
           color: theme.colorScheme.primary,
         ),
         const Divider(height: 1),
@@ -195,8 +201,12 @@ class _TransactionList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transactions = ref.watch(transactionsProvider(filter));
-    final reimbursed =
-        ref.watch(reimbursementsProvider).value ?? const <String, double>{};
+    final projects = {
+      for (final p
+          in ref.watch(savingsProjectsProvider).value ??
+              const <SavingsProject>[])
+        p.id: p.name,
+    };
 
     return transactions.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -227,7 +237,7 @@ class _TransactionList extends ConsumerWidget {
             _TransactionTile(
               transaction: t,
               icon: icons[t.category],
-              reimbursed: reimbursed[t.id],
+              fundedBy: projects[t.fundedByProjectId],
               onTap: t.editable
                   ? () => showTransactionForm(
                       context,
@@ -276,15 +286,15 @@ class _TransactionTile extends StatelessWidget {
     required this.transaction,
     required this.icon,
     required this.onTap,
-    this.reimbursed,
+    this.fundedBy,
   });
 
   final Transaction transaction;
   final String? icon;
   final VoidCallback? onTap;
 
-  /// Montant remboursé depuis l'épargne pour cette dépense.
-  final double? reimbursed;
+  /// Projet qui finance la dépense hors budget.
+  final String? fundedBy;
 
   @override
   Widget build(BuildContext context) {
@@ -304,8 +314,10 @@ class _TransactionTile extends StatelessWidget {
     final details = [
       ?t.category,
       if (t.horsBudget) 'hors budget',
-      if (reimbursed != null) 'remboursée ${euro(reimbursed!)}',
-      if (t.reimbursesId != null) 'remboursement',
+      if (fundedBy != null)
+        t.fundedAmount == null
+            ? 'financée par $fundedBy'
+            : '${euro(t.fundedAmount!)} financés par $fundedBy',
       if (t.immediate && t.type == TransactionType.depense) 'débit immédiat',
       if (t.shiftedMonth) 'compte en ${monthLabel(t.month).toLowerCase()}',
       if (t.installments != null) 'étalée sur ${t.installments} mois',

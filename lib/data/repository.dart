@@ -368,18 +368,35 @@ class FinflowRepository {
     },
   );
 
-  /// Montant déjà remboursé depuis l'épargne, par dépense.
-  Future<Map<String, double>> reimbursements() async {
+  /// Mouvements de chaque projet d'épargne (versements +, retraits −), pour
+  /// son évolution.
+  Future<List<ProjectMovement>> projectMovements() async {
     final rows = await _db
         .from('transactions')
-        .select('reimburses_id, amount')
-        .not('reimburses_id', 'is', null);
-    final totals = <String, double>{};
-    for (final r in rows) {
-      final id = r['reimburses_id'] as String;
-      totals[id] = (totals[id] ?? 0) + (r['amount'] as num).toDouble();
-    }
-    return totals;
+        .select('savings_project_id, date, type, amount')
+        .inFilter('type', ['transfert_epargne', 'retrait_epargne'])
+        .not('savings_project_id', 'is', null)
+        .order('date');
+    return [
+      for (final r in rows)
+        (
+          projectId: r['savings_project_id'] as String,
+          date: DateTime.parse(r['date'] as String),
+          amount:
+              (r['type'] == 'retrait_epargne' ? -1 : 1) *
+              (r['amount'] as num).toDouble(),
+        ),
+    ];
+  }
+
+  /// Hors budget non réglés financés par un projet (engagés).
+  Future<List<Transaction>> fundedExpenses() async {
+    final rows = await _db
+        .from('transactions')
+        .select()
+        .not('funded_by_project_id', 'is', null)
+        .eq('settled', false);
+    return rows.map(Transaction.fromJson).toList();
   }
 
   // Distribution -----------------------------------------------------------

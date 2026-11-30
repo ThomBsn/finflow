@@ -7,27 +7,38 @@ import '../../core/widgets/amount_field.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../budgets/budget_gauge.dart';
-import 'reimburse_sheet.dart';
 
+/// [toSavings] : ouvre directement un virement du courant vers l'épargne.
 Future<void> showTransactionForm(
   BuildContext context, {
   required List<Budget> budgets,
   Transaction? existing,
+  bool toSavings = false,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) => TransactionForm(budgets: budgets, existing: existing),
+  builder: (_) => TransactionForm(
+    budgets: budgets,
+    existing: existing,
+    toSavings: toSavings,
+  ),
 );
 
 /// Saisie ou modification d'une dépense / d'un revenu, ou virement entre
 /// l'épargne et le courant.
 class TransactionForm extends ConsumerStatefulWidget {
-  const TransactionForm({super.key, required this.budgets, this.existing});
+  const TransactionForm({
+    super.key,
+    required this.budgets,
+    this.existing,
+    this.toSavings = false,
+  });
 
   final List<Budget> budgets;
   final Transaction? existing;
+  final bool toSavings;
 
   @override
   ConsumerState<TransactionForm> createState() => _TransactionFormState();
@@ -53,6 +64,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   /// vers un projet (null : répartition automatique).
   bool _toCourant = true;
   String? _projectId;
+
+  /// Hors budget : projet qui finance la dépense à la clôture, et part
+  /// financée (vide : en entier).
+  String? _fundedBy;
+  late final TextEditingController _fundedAmount;
   bool _saving = false;
   String? _error;
 
@@ -67,7 +83,12 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       text: t == null ? '' : amountInput(t.amount),
     );
     _label = TextEditingController(text: t?.label ?? '');
-    _type = t?.type ?? TransactionType.depense;
+    _type =
+        t?.type ??
+        (widget.toSavings
+            ? TransactionType.transfert
+            : TransactionType.depense);
+    _toCourant = !widget.toSavings;
     final now = DateTime.now();
     _date = t?.date ?? DateTime(now.year, now.month, now.day);
     _category = t?.category;
@@ -75,6 +96,10 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     _immediate = t?.immediate ?? false;
     _month = t?.month;
     _installments = t?.installments;
+    _fundedBy = t?.fundedByProjectId;
+    _fundedAmount = TextEditingController(
+      text: t?.fundedAmount == null ? '' : amountInput(t!.fundedAmount!),
+    )..addListener(() => setState(() {}));
     _amount.addListener(() => setState(() {}));
   }
 
@@ -99,18 +124,14 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   void dispose() {
     _amount.dispose();
     _label.dispose();
+    _fundedAmount.dispose();
     super.dispose();
   }
 
-  void _selectCategory(String? category) {
-    setState(() {
-      _category = category;
-      // « Hors budget » suit la catégorie (budget hors budget), modifiable ensuite.
-      _horsBudget = widget.budgets.any(
-        (b) => b.category == category && b.horsBudget,
-      );
-    });
-  }
+  void _selectCategory(String? category) =>
+      setState(() => _category = category);
+
+  bool get _isHorsBudget => _type == TransactionType.depense && _horsBudget;
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -176,7 +197,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           amount: parseAmount(_amount.text)!,
           label: _label.text.trim(),
           category: _category,
-          horsBudget: _horsBudget,
+          horsBudget: _isHorsBudget,
+          fundedByProjectId: _isHorsBudget ? _fundedBy : null,
+          fundedAmount: _isHorsBudget && _fundedBy != null
+              ? parseAmount(_fundedAmount.text)
+              : null,
           // Un revenu est toujours crédité tout de suite.
           immediate: _type == TransactionType.revenu || _immediate,
           month: _month ?? ref.read(currentMonthProvider).value,
@@ -190,21 +215,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         );
       }
     });
-  }
-
-  /// Dépense hors budget déjà enregistrée : remboursable depuis l'épargne.
-  bool get _reimbursable =>
-      !_isNew &&
-      _horsBudget &&
-      widget.existing!.horsBudget &&
-      _type == TransactionType.depense;
-
-  double get _reimbursed =>
-      ref.watch(reimbursementsProvider).value?[widget.existing?.id] ?? 0;
-
-  Future<void> _reimburse() async {
-    final done = await showReimburseSheet(context, expense: widget.existing!);
-    if ((done ?? false) && mounted) Navigator.of(context).pop();
   }
 
   Future<void> _delete() async {
@@ -377,29 +387,21 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Hors budget'),
-                  subtitle: const Text(
-                    'Exclue des budgets, mais déduite du compte courant (ex. '
-                    'avance remboursée ensuite depuis l\'épargne)',
-                  ),
-                  value: _horsBudget,
-                  onChanged: (v) => setState(() => _horsBudget = v),
-                ),
-                if (_reimbursable)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : _reimburse,
-                      icon: const Icon(Icons.savings_outlined),
-                      label: Text(
-                        _reimbursed > 0
-                            ? 'Remboursée ${euro(_reimbursed)} · rembourser encore'
-                            : 'Rembourser depuis l\'épargne',
-                      ),
+                if (_type == TransactionType.depense)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Hors budget'),
+                    subtitle: const Text(
+                      'Dépense exceptionnelle : exclue des budgets, déduite de '
+                      'l\'épargne du mois ou financée par un projet',
                     ),
+                    value: _horsBudget,
+                    onChanged: (v) => setState(() {
+                      _horsBudget = v;
+                      if (!v) _fundedBy = null;
+                    }),
                   ),
+                if (_isHorsBudget) ..._fundingFields(theme),
                 if (_type == TransactionType.depense)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -478,6 +480,68 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         ),
       ),
     );
+  }
+
+  /// Projet qui finance une dépense hors budget, et alerte de dépassement.
+  List<Widget> _fundingFields(ThemeData theme) {
+    final projects =
+        ref.watch(savingsProjectsProvider).value ?? const <SavingsProject>[];
+    final project = projects.where((p) => p.id == _fundedBy).firstOrNull;
+    final amount = parseAmount(_amount.text) ?? 0;
+    final part = parseAmount(_fundedAmount.text) ?? amount;
+    // Ce que les autres dépenses non réglées engagent déjà sur ce projet.
+    final engaged =
+        (ref.watch(fundedExpensesProvider).value ?? const <Transaction>[])
+            .where(
+              (t) =>
+                  t.fundedByProjectId == _fundedBy &&
+                  t.id != widget.existing?.id,
+            )
+            .fold<double>(0, (sum, t) => sum + t.fundedPart);
+    final available = project == null
+        ? 0.0
+        : (project.currentAmount - engaged).clamp(0, double.infinity);
+    final over = project == null ? 0.0 : part - available;
+
+    return [
+      DropdownButtonFormField<String?>(
+        initialValue: _fundedBy,
+        decoration: const InputDecoration(labelText: 'Financée par'),
+        isExpanded: true,
+        items: [
+          const DropdownMenuItem(child: Text('Aucun projet : épargne du mois')),
+          for (final p in projects)
+            DropdownMenuItem(
+              value: p.id,
+              child: Text(
+                '${p.name} · ${euro(p.currentAmount)}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: (id) => setState(() => _fundedBy = id),
+      ),
+      if (project != null) ...[
+        const SizedBox(height: 12),
+        AmountField(
+          controller: _fundedAmount,
+          label: 'Part financée par ${project.name}',
+          helperText: 'Vide : la dépense entière (${euro(amount)})',
+          optional: true,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          over > 0
+              ? '${project.name} n\'a que ${euro(available)} de disponible : '
+                    '${euro(over)} seront pris sur l\'épargne du mois.'
+              : 'Débité de ${project.name} à la clôture, en même temps que la '
+                    'carte ; les autres projets ne sont pas touchés.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: over > 0 ? theme.colorScheme.error : null,
+          ),
+        ),
+      ],
+    ];
   }
 
   /// Sens du virement et projet d'épargne concerné.

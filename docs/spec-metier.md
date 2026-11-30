@@ -14,7 +14,7 @@ Constante : `SAFETY_MARGIN = 200 €` (stockée dans `settings.safety_margin`).
 - Chaque dépense ou revenu porte son **mois de débit** (`month`) : le mois dont la clôture le réglera. Il est prérempli avec le mois en cours (même pour une dépense datée du mois suivant, saisie avant la bascule) et se change à la saisie, typiquement pour reporter au mois suivant une dépense des derniers jours, hors de la période déjà cumulée. Budgets, filtres et clôture suivent ce mois, pas la date.
 - Le dashboard et le widget affichent l'**épargne prévue** = ce que la prochaine clôture mettra de côté, recalculée à chaque saisie :
   `courant + salaire habituel − virement commun habituel − dépenses non réglées − marge`.
-  Les dépenses **hors budget** n'y sont pas retirées : elles seront remboursées depuis l'épargne (§7). Seule la part déjà remboursée est comptée (le remboursement a crédité le courant), si bien que l'épargne prévue ne bouge pas au remboursement. La clôture, elle, déduit tout : la modale prévient s'il reste des hors budget à rembourser.
+  Elle est **exacte** : c'est ce que la clôture virera. Une dépense **hors budget** financée par un projet (§7) n'y est pas retirée, dans la limite de ce que le projet contient ; le reste des hors budget l'est, comme à la clôture.
   Négative : aucune épargne et le courant passera sous la marge d'autant. Une seconde valeur suppose les budgets dépensés jusqu'au bout (reste des enveloppes, abonnements à venir compris).
 - Salaire et virement commun habituels se règlent dans **Réglages** (sinon ceux du mois en cours) et préremplissent la clôture.
 
@@ -53,7 +53,7 @@ Courant avant = 100 · dépenses M = 2 300 · salaire = 2 500 · commun = 600
 
 Salaire, virement compte commun et virements d'épargne (versements, retraits, remboursements) sont des **mouvements**, pas des dépenses : ils n'entrent dans aucun total de dépenses. La page Dépenses ne les affiche pas ; la page Distribution en fait le récap par clôture.
 
-Page Dépenses, en tête : **Total** du mois (dépenses − revenus, hors budget compris, comme le débit de la banque) et **Dépenses nettes** (sans les hors budget : ce qui est vraiment dépensé), puis les filtres.
+Page Dépenses, en tête : **Total** des dépenses du mois (hors budget compris), **Revenus** du mois à part, et **Dépenses nettes** (dépenses sans les hors budget : ce qui est vraiment dépensé), puis les filtres. Les revenus ne viennent pas en déduction de ces totaux (la clôture, elle, les compte toujours).
 
 ## 4. Solde négatif et rééquilibrage
 - Le compte courant **peut être négatif**.
@@ -68,7 +68,7 @@ Page Dépenses, en tête : **Total** du mois (dépenses − revenus, hors budget
   - Montants arrondis au centime ; le **reliquat d'arrondi** va à **Épargne générale**.
   - Mode utilisé par `close_month`.
 - **Mode `precis`** : tout va au projet choisi (`savings_project_id`).
-- **Versement manuel** (« Épargner maintenant », ou « Virement » courant → épargne à la saisie d'une transaction ; RPC `save_to_savings`) : débite le courant tout de suite, en mode automatique ou précis.
+- **Versement manuel** (« Virement » courant → épargne à la saisie d'une transaction, que « Épargner maintenant » ouvre directement ; RPC `save_to_savings`) : débite le courant tout de suite, en mode automatique ou précis.
 - **Retrait** (« Virement » épargne → courant à la saisie d'une transaction ; RPC `withdraw_from_savings`) : crédite le courant tout de suite. Depuis un projet choisi, dans la limite de son montant ; sans projet, Épargne générale d'abord, puis les autres projets, le Fond de sécurité en dernier. Refusé si l'épargne ne suffit pas. Ce qui n'est pas dépensé repart en épargne à la clôture suivante.
 - **Nouveau projet** : un montant « déjà épargné » peut être repris (projet existant ailleurs) ; il crédite le compte épargne sans toucher au courant.
 - **Correction du montant** d'un projet (y compris Fond de sécurité et Épargne générale), pour le caler sur la banque : le compte épargne suit, le courant ne bouge pas. Chaque projet a une icône.
@@ -97,7 +97,11 @@ Page Dépenses, en tête : **Total** du mois (dépenses − revenus, hors budget
 
 ## 7. Hors budget
 - `hors_budget = true` : exclue des **enveloppes** seulement. La dépense sort bien du compte : elle est déduite du courant à la transition (ou tout de suite en débit immédiat) et comptée dans l'épargne prévue.
-- Cas typique : une avance (cadeau commun payé par carte) qu'on se rembourse depuis l'épargne. Bouton **« Rembourser depuis l'épargne »** sur la dépense (et dans le récap de clôture) : retrait d'épargne vers le courant, depuis un projet ou en cascade (§5), relié à la dépense (`reimburses_id`) ; la dépense affiche « remboursée ».
+- Choix réservé aux dépenses (un revenu n'est jamais hors budget).
+- **Financée par un projet** (ex. accessoires voiture → projet Voiture), pour tout ou partie de son montant (`funded_by_project_id`, `funded_amount`). À la clôture, avant le calcul de l'épargne, le projet rembourse le courant **dans la limite de ce qu'il contient** (retrait relié à la dépense) : le coût pèse sur ce projet, les autres reçoivent leur part habituelle. Le **dépassement** (dépense plus grosse que le projet) est pris sur l'épargne du mois ; la saisie l'annonce.
+- Sans projet, la dépense est déduite de l'épargne du mois.
+- Page Épargne : chaque projet affiche ce qui est **engagé** (hors budget non réglés qu'il financera, dépassement éventuel) et son **évolution** mois par mois (versements +, financements et retraits −). Sankey : flux « financé par » le projet.
+- Il n'y a plus de remboursement à la main (ADR 011) ; un « Virement » épargne → courant reste possible.
 - Incompatible avec l'étalement sur le budget.
 - Il n'y a plus de catégorie « Frais externes » : le virement compte commun est un transfert (§3).
 

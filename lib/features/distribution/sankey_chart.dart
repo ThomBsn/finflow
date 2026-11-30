@@ -14,6 +14,7 @@ Color flowColor(FlowKind kind, Brightness brightness) {
   final colors = ChartColors.of(brightness);
   return switch (kind) {
     FlowKind.opening || FlowKind.salary || FlowKind.income => colors.blue,
+    FlowKind.funded => colors.aqua,
     FlowKind.expense => colors.orange,
     FlowKind.savings => colors.aqua,
     _ => colors.neutral,
@@ -24,6 +25,7 @@ Color flowColor(FlowKind kind, Brightness brightness) {
 const _order = [
   FlowKind.salary,
   FlowKind.income,
+  FlowKind.funded,
   FlowKind.opening,
   FlowKind.overdraft,
   FlowKind.expense,

@@ -72,10 +72,16 @@ final horsBudgetToSettleProvider =
       return ref.watch(repositoryProvider).horsBudgetToSettle(month);
     });
 
-/// Montant déjà remboursé depuis l'épargne, par dépense.
-final reimbursementsProvider = FutureProvider<Map<String, double>>((ref) {
+/// Hors budget non réglés financés par un projet.
+final fundedExpensesProvider = FutureProvider<List<Transaction>>((ref) {
   _watchUser(ref);
-  return ref.watch(repositoryProvider).reimbursements();
+  return ref.watch(repositoryProvider).fundedExpenses();
+});
+
+/// Versements et retraits de chaque projet d'épargne.
+final projectMovementsProvider = FutureProvider<List<ProjectMovement>>((ref) {
+  _watchUser(ref);
+  return ref.watch(repositoryProvider).projectMovements();
 });
 
 final subscriptionsProvider = FutureProvider<List<Subscription>>((ref) {
@@ -117,7 +123,8 @@ final settlementFlowsProvider =
 void invalidateMonthData(WidgetRef ref) {
   ref.invalidate(transactionsProvider);
   ref.invalidate(horsBudgetToSettleProvider);
-  ref.invalidate(reimbursementsProvider);
+  ref.invalidate(fundedExpensesProvider);
+  ref.invalidate(projectMovementsProvider);
   ref.invalidate(subscriptionsProvider);
   ref.invalidate(installmentPlansProvider);
   ref.invalidate(savingsProjectsProvider);
