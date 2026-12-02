@@ -29,9 +29,10 @@ Paramètres (préremplis depuis `settings`, modifiables dans la modale) :
 1. **Dépenses du mois M** : toutes les dépenses et revenus non réglés de mois de débit `month = M` (les « Dépenses nettes » du mois dans la page Dépenses) passent `settled = true`, et
    `courant -= (dépenses − revenus)` hors budget compris (§7), en excluant les **débits immédiats** (déjà sortis du courant). Une dépense échelonnée est déduite **en entier** (l'échelonnement ne concerne que le budget, §6).
    Une transaction non réglée d'un mois déjà clôturé (antérieure au mois de débit saisi) n'est ni comptée ni réglée ; un prélèvement d'abonnement tardif prend le mois en cours comme mois de débit.
-   La modale affiche le récap des transactions hors budget du mois, avec leur remboursement depuis l'épargne (bouton « Rembourser » sur celles qui ne le sont pas).
+   La modale affiche le récap des dépenses hors budget du mois, avec le projet qui finance chacune.
 2. **Salaire M+1** : création d'une transaction `salaire` (pas un revenu du mois), `courant += salary`.
 3. **Compte commun M+1** : création d'un `transfert` « Virement compte commun » sans catégorie, `settled = true`, `courant -= shared_transfer`.
+   **3 bis. Financement par les projets** : chaque dépense hors budget réglée à l'étape 1 et financée par un projet (§7) crée un `retrait_epargne` du projet vers le courant (relié à la dépense, daté de M+1), plafonné à ce que le projet contient : `courant += financé`.
 4. **Épargne** (sauté si `special_month`) :
    `savings = courant − SAFETY_MARGIN`
    - si `savings > 0` : transfert vers l'épargne, distribué selon §5 → `courant = 200`
